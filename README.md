@@ -15,6 +15,7 @@ Proyek ini merupakan Tugas Besar mata kuliah Analisis Data Statistika (Semester 
 | 5  | 125450073 | Ade Putri Kurnia Pratiwi  |
 | 6  | 125450094 | Mojes Wijaya              |
 | 7  | 125450121 | Wardah Aliya Lubis        |
+| 8  | 125450055 | Septi Widia Arini         |
 
 ## Struktur Repositori
 * `codeR_5_RC.Rmd` : Kode sumber R Markdown yang berisi proses pembersihan data, uji asumsi (Kolmogorov-Smirnov dan Bartlett), pengujian hipotesis non-parametrik (*Wilcoxon Signed-Rank* dan *Sign Test*), serta visualisasi data.
