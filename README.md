@@ -18,5 +18,5 @@ Proyek ini merupakan Tugas Besar mata kuliah Analisis Data Statistika (Semester 
 | 8  | 125450055 | Septi Widia Arini         |
 
 ## Struktur Repositori
-* `codeR_5_RC.Rmd` : Kode sumber R Markdown yang berisi proses pembersihan data, uji asumsi (Kolmogorov-Smirnov dan Bartlett), pengujian hipotesis non-parametrik (*Wilcoxon Signed-Rank* dan *Sign Test*), serta visualisasi data.
+* `codeR_5_RC.Rmd` : Kode sumber R Markdown yang berisi proses pembersihan data, pengujian hipotesis non-parametrik (*Wilcoxon Signed-Rank* dan *Sign Test*), serta visualisasi data.
 * `Poster_5_RC.pdf` : Poster infografis yang merangkum latar belakang, metodologi, hasil analisis statistika, dan kesimpulan evaluasi pelatihan.
