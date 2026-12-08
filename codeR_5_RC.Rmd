@@ -1,0 +1,253 @@
+---
+title: "Tugas Besar ADS_Kelompok 5 (RC)"
+author: "Kelompok 5 RC"
+date: "2026-12-08"
+output: html_document
+---
+
+```{r setup}
+library(tidyverse)
+library(scales)
+alpha <- 0.05
+warna_arah <- c("Naik (+)" = "#2A9D8F", "Tetap (0)" = "#E9C46A", "Turun (-)" = "#E76F51")
+```
+
+# 1. Persiapan Data
+
+```{r data}
+pre_raw  <- read_csv("Dataset Tugas Besar ADS - Survei Kepuasan Sebelum Test.csv", show_col_types = FALSE)
+post_raw <- read_csv("Dataset Tugas Besar ADS - Survei Kepuasan Setelah Test.csv", show_col_types = FALSE)
+
+pre_clean  <- na.omit(pre_raw)
+post_clean <- na.omit(post_raw)
+
+skor_pre  <- as.data.frame(lapply(as.data.frame(pre_clean[, 2:11]),  as.numeric))
+skor_post <- as.data.frame(lapply(as.data.frame(post_clean[, 2:11]), as.numeric))
+colnames(skor_pre)  <- paste0("Q", 1:10, "_pre")
+colnames(skor_post) <- paste0("Q", 1:10, "_post")
+
+d <- cbind(ID = 1:nrow(skor_pre), skor_pre, skor_post)
+d$total_pre  <- rowSums(d[, paste0("Q", 1:10, "_pre")])
+d$total_post <- rowSums(d[, paste0("Q", 1:10, "_post")])
+d$diff_total <- d$total_post - d$total_pre
+d$arah <- factor(
+  ifelse(d$diff_total > 0, "Naik (+)", ifelse(d$diff_total < 0, "Turun (-)", "Tetap (0)")),
+  levels = c("Naik (+)", "Tetap (0)", "Turun (-)")
+)
+n <- nrow(d)
+cat("Jumlah pasangan:", n, "\n")
+```
+
+# 2. Statistika Deskriptif (ukuran untuk data ordinal)
+
+```{r deskriptif}
+modus <- function(x) as.numeric(names(sort(table(x), decreasing = TRUE))[1])
+
+ringkas <- function(x, nama) data.frame(
+  Kondisi = nama, n = length(x), Min = min(x), Q1 = quantile(x, .25, names = FALSE),
+  Median = median(x), Q3 = quantile(x, .75, names = FALSE), Max = max(x),
+  IQR = IQR(x), Modus = modus(x)
+)
+tabel_deskriptif <- rbind(
+  ringkas(d$total_pre,  "Sebelum Test"),
+  ringkas(d$total_post, "Setelah Test"),
+  ringkas(d$diff_total, "Selisih (Post - Pre)")
+)
+print(tabel_deskriptif, row.names = FALSE)
+
+tabel_arah <- data.frame(
+  Kategori   = levels(d$arah),
+  Frekuensi  = as.numeric(table(d$arah)),
+  Persentase = round(as.numeric(prop.table(table(d$arah))) * 100, 1)
+)
+print(tabel_arah, row.names = FALSE)
+
+label_butir <- c(
+  "Q1: Konsep & Fungsi Next.js", "Q2: Inisialisasi (create-next-app)",
+  "Q3: Menjalankan Lokal (npm run dev)", "Q4: Struktur Folder (pages/public)",
+  "Q5: Membuat Halaman Baru", "Q6: Navigasi (<Link>)",
+  "Q7: Menampilkan Gambar (<Image>)", "Q8: Tampilan Global (_app.js)",
+  "Q9: Build & Publish (npm run build)", "Q10: Kepercayaan Diri Membuat Web"
+)
+
+# Tabel frekuensi kategori Likert (1-5) per butir, sebelum vs sesudah
+likert_long <- bind_rows(lapply(1:10, function(i) {
+  bind_rows(
+    data.frame(Butir = label_butir[i], Kondisi = "Sebelum Test", Skor = d[[paste0("Q", i, "_pre")]]),
+    data.frame(Butir = label_butir[i], Kondisi = "Setelah Test", Skor = d[[paste0("Q", i, "_post")]])
+  )
+})) %>%
+  mutate(Butir = factor(Butir, levels = rev(label_butir)),
+         Kondisi = factor(Kondisi, levels = c("Sebelum Test", "Setelah Test")),
+         Skor = factor(Skor, levels = 1:5))
+
+tabel_likert <- likert_long %>% count(Butir, Kondisi, Skor) %>%
+  group_by(Butir, Kondisi) %>% mutate(Persen = round(100 * n / sum(n), 1)) %>% ungroup()
+print(tabel_likert %>% pivot_wider(names_from = Skor, values_from = Persen, values_fill = 0,
+                                   id_cols = c(Butir, Kondisi)), n = 40)
+```
+
+# 3. Tabel Siap Poster (PNG)
+
+Agar tabel muncul ketik 't0' di console.
+
+```{r tabel_poster}
+library(gt)
+
+hijau <- "#2A9D8F"; abu <- "#8D99AE"
+
+# Tabel Utama A: frekuensi & persentase arah perubahan (Naik/Tetap/Turun)
+t0 <- tabel_arah %>%
+  gt() %>%
+  tab_header(title = "Arah Perubahan Skor Total (N = 52)") %>%
+  cols_label(Kategori = "Arah perubahan", Frekuensi = "Frekuensi", Persentase = "Persentase (%)") %>%
+  fmt_number(columns = Persentase, decimals = 1) %>%
+  tab_style(style = list(cell_fill(color = hijau), cell_text(color = "white", weight = "bold")),
+            locations = cells_column_labels()) %>%
+  cols_align("center", columns = -Kategori) %>%
+  tab_options(table.font.size = px(16))
+print(t0)
+try(gtsave(t0, "tabel_arah_perubahan.png", vwidth = 800), silent = TRUE)
+
+```
+
+# 4. Visualisasi Data Kategorik
+
+```{r visual, fig.width=9, fig.height=6}
+
+# GRAFIK 1: Stacked bar proporsi jawaban Likert 1-5 per butir (sebelum vs sesudah)
+p1 <- ggplot(likert_long, aes(x = Butir, fill = Skor)) +
+  geom_bar(position = "fill", width = 0.75) +
+  coord_flip() +
+  facet_wrap(~Kondisi) +
+  scale_y_continuous(labels = percent_format()) +
+  scale_fill_brewer(palette = "RdYlGn", name = "Skor Likert") +
+  labs(title = "Proporsi Jawaban Skala Likert per Butir: Sebelum vs Setelah Test",
+       x = "", y = "Persentase Siswa") +
+  theme_minimal(base_size = 11) + theme(legend.position = "bottom")
+print(p1)
+ggsave("grafik1_stacked_likert.png", p1, width = 11, height = 6, dpi = 300)
+
+# GRAFIK 2: Stacked bar proporsi Naik/Tetap/Turun per butir
+ringkasan_arah_item <- bind_rows(lapply(1:10, function(i) {
+  di <- d[[paste0("Q", i, "_post")]] - d[[paste0("Q", i, "_pre")]]
+  data.frame(Butir = label_butir[i],
+             Status = factor(ifelse(di > 0, "Naik (+)", ifelse(di < 0, "Turun (-)", "Tetap (0)")),
+                             levels = c("Naik (+)", "Tetap (0)", "Turun (-)")))
+})) %>% mutate(Butir = factor(Butir, levels = rev(label_butir)))
+
+p2 <- ggplot(ringkasan_arah_item, aes(x = Butir, fill = Status)) +
+  geom_bar(position = "fill", width = 0.7) +
+  coord_flip() +
+  scale_y_continuous(labels = percent_format()) +
+  scale_fill_manual(values = warna_arah) +
+  labs(title = "Proporsi Perubahan Skor per Butir (N = 52)", x = "", y = "Persentase Siswa", fill = "Status") +
+  theme_minimal(base_size = 12) + theme(legend.position = "bottom")
+print(p2)
+ggsave("grafik2_stacked_arah_butir.png", p2, width = 9.5, height = 6, dpi = 300)
+
+# GRAFIK 3 (untuk poster, deskriptif): distribusi jawaban Likert gabungan 10 butir, sebelum vs sesudah
+dist_gab <- likert_long %>% count(Kondisi, Skor) %>%
+  group_by(Kondisi) %>% mutate(Persen = n / sum(n)) %>% ungroup()
+
+p3 <- ggplot(dist_gab, aes(x = Skor, y = Persen, fill = Kondisi)) +
+  geom_col(position = position_dodge(width = 0.75), width = 0.7) +
+  geom_text(aes(label = percent(Persen, accuracy = 1)),
+            position = position_dodge(width = 0.75), vjust = -0.4, size = 3.5) +
+  scale_fill_manual(values = c("Sebelum Test" = "#8D99AE", "Setelah Test" = "#2A9D8F")) +
+  scale_y_continuous(labels = percent_format(), expand = expansion(mult = c(0, 0.15))) +
+  labs(title = "Distribusi Jawaban Skala Likert (Gabungan 10 Butir)",
+       x = "Skor Likert (1 = terendah, 5 = tertinggi)", y = "Persentase Jawaban", fill = "") +
+  theme_minimal(base_size = 13) + theme(legend.position = "bottom")
+print(p3)
+ggsave("grafik3_distribusi_likert_gabungan.png", p3, width = 8, height = 5, dpi = 300)
+
+
+```
+
+# 5. Perumusan Hipotesis
+
+**Uji Tanda (Sign Test)** - arah perubahan, dua arah, alpha = 0,05
+
+- H0: P(skor naik) = P(skor turun) = 0,5
+- H1: P(skor naik) != P(skor turun)
+
+**Uji Wilcoxon Signed-Rank** - besar perubahan, dua arah, alpha = 0,05
+
+- H0: Median selisih (Post - Pre) = 0
+- H1: Median selisih (Post - Pre) != 0
+
+Kriteria keputusan: tolak H0 jika p-value \< 0,05. Pasangan dengan selisih 0 (ties) tidak diikutkan.
+
+# 6. Uji Tanda (dilakukan lebih dulu)
+
+```{r sign}
+n_pos  <- sum(d$diff_total > 0)
+n_neg  <- sum(d$diff_total < 0)
+n_ties <- sum(d$diff_total == 0)
+n_eff  <- n_pos + n_neg
+
+sign_res <- binom.test(n_pos, n_eff, p = 0.5, alternative = "two.sided")
+print(sign_res)
+
+cat("Naik:", n_pos, "| Turun:", n_neg, "| Tetap:", n_ties, "| n efektif:", n_eff, "\n")
+cat("Proporsi naik (dari n efektif):", round(100 * n_pos / n_eff, 2), "%\n")
+cat("Keputusan:", ifelse(sign_res$p.value < alpha, "Tolak H0", "Gagal tolak H0"), "\n")
+```
+
+# 7. Visualisasi Hasil Uji Tanda
+
+```{r visual_tanda, fig.width=7, fig.height=5}
+p_tanda <- ggplot(tabel_arah, aes(x = Kategori, y = Frekuensi, fill = Kategori)) +
+  geom_col(width = 0.55, show.legend = FALSE) +
+  geom_hline(yintercept = n_eff / 2, linetype = "dashed") +
+  annotate("text", x = 3.4, y = n_eff / 2 + 1.5, hjust = 1, size = 3.5,
+           label = paste0("Ekspektasi H0 (50% n efektif = ", n_eff / 2, ")")) +
+  geom_text(aes(label = paste0(Frekuensi, " resp.\n(", Persentase, "%)")), vjust = -0.3, fontface = "bold") +
+  scale_fill_manual(values = warna_arah) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.2))) +
+  labs(title = paste0("Uji Tanda (S = ", n_pos, " dari n = ", n_eff, " | p-value = ",
+                      signif(sign_res$p.value, 3), ")"),
+       x = "", y = "Jumlah Responden") +
+  theme_minimal(base_size = 12)
+print(p_tanda)
+ggsave("grafik_uji_tanda.png", p_tanda, width = 7, height = 5, dpi = 300)
+```
+
+# 8. Uji Wilcoxon Signed-Rank
+
+```{r wilcoxon}
+wil_res <- suppressWarnings(wilcox.test(d$total_post, d$total_pre, paired = TRUE,
+                                        alternative = "two.sided", conf.int = TRUE, exact = FALSE))
+print(wil_res)
+
+cat("V =", wil_res$statistic, "| p-value =", signif(wil_res$p.value, 4), "\n")
+cat("Pseudomedian selisih (Hodges-Lehmann):", round(unname(wil_res$estimate), 2),
+    "| CI 95%: [", round(wil_res$conf.int[1], 2), ";", round(wil_res$conf.int[2], 2), "]\n")
+cat("Selisih median (median Post - median Pre):", median(d$total_post) - median(d$total_pre), "\n")
+cat("Median dari selisih per siswa:", median(d$diff_total), "\n")
+cat("Keputusan:", ifelse(wil_res$p.value < alpha, "Tolak H0", "Gagal tolak H0"), "\n")
+```
+
+Catatan: tiga angka di atas berbeda arti, jadi harus diberi label jelas di laporan dan poster: pseudomedian selisih (estimasi Wilcoxon), selisih dua median, dan median dari selisih per siswa.
+
+# 9. Uji per Butir (Q1 - Q10)
+
+```{r per_butir}
+hasil_butir <- bind_rows(lapply(1:10, function(i) {
+  pre  <- d[[paste0("Q", i, "_pre")]]
+  post <- d[[paste0("Q", i, "_post")]]
+  di <- post - pre
+  np <- sum(di > 0); nn <- sum(di < 0)
+  p_tanda <- if (np + nn > 0) binom.test(np, np + nn, 0.5)$p.value else NA
+  p_wil   <- tryCatch(suppressWarnings(wilcox.test(post, pre, paired = TRUE, exact = FALSE)$p.value),
+                      error = function(e) NA)
+  data.frame(Butir = paste0("Q", i), Naik = np, Tetap = sum(di == 0), Turun = nn,
+             p_UjiTanda = round(p_tanda, 4), p_Wilcoxon = round(p_wil, 4),
+             Tanda_Sig = !is.na(p_tanda) & p_tanda < alpha,
+             Wilcoxon_Sig = !is.na(p_wil) & p_wil < alpha)
+}))
+print(hasil_butir, row.names = FALSE)
+cat("Uji Tanda signifikan:", sum(hasil_butir$Tanda_Sig), "dari 10 butir\n")
+cat("Wilcoxon signifikan :", sum(hasil_butir$Wilcoxon_Sig), "dari 10 butir\n")
+```
